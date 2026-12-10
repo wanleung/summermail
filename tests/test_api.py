@@ -178,3 +178,101 @@ def test_config_page_advertises_vip_patterns_that_actually_match(client):
         assert check_vip(sender, conn), (
             f"placeholder advertises {pattern!r}, which does not match {sender!r}"
         )
+
+
+def test_cross_site_post_is_refused(client):
+    """Another site's form must not be able to drive the dashboard."""
+    r = client.post(
+        "/config/vip",
+        json={"pattern": "@evil.com"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert r.status_code == 403
+    assert client.get("/config/vip").json() == []
+
+
+def test_same_origin_post_is_allowed(client):
+    r = client.post(
+        "/config/vip",
+        json={"pattern": "@ok.com"},
+        headers={"Origin": "http://testserver"},
+    )
+    assert r.status_code == 200
+
+
+def test_basic_auth_enforced_when_password_set(client, monkeypatch):
+    from pydantic import SecretStr
+    from shared.config import settings
+
+    monkeypatch.setattr(settings, "dashboard_password", SecretStr("s3cret"))
+
+    assert client.get("/").status_code == 401
+    assert client.get("/emails", auth=("admin", "wrong")).status_code == 401
+    assert client.get("/emails", auth=("admin", "s3cret")).status_code == 200
+    # health stays open for container probes
+    assert client.get("/health").status_code == 200
+
+
+def test_htmx_served_locally(client):
+    assert "/static/htmx.min.js" in client.get("/").text
+    assert client.get("/static/htmx.min.js").status_code == 200
+
+
+HX = {"HX-Request": "true"}
+
+
+def test_settings_form_adds_vip_via_htmx(client):
+    """The Settings page posts form-encoded data, not JSON."""
+    r = client.post("/config/vip", data={"pattern": "@Corp.com", "label": "Corp"}, headers=HX)
+    assert r.status_code == 200
+    assert "@corp.com" in r.text and "form-error" not in r.text
+    assert client.get("/config/vip").json()[0]["pattern"] == "@corp.com"
+
+
+def test_settings_form_adds_keyword_via_htmx(client):
+    r = client.post(
+        "/config/keywords",
+        data={"keyword": "invoice", "weight": "7", "match_body": "true"},
+        headers=HX,
+    )
+    assert r.status_code == 200
+    assert "invoice" in r.text and "weight=7" in r.text
+
+
+def test_settings_form_reports_duplicate_inline(client):
+    client.post("/config/vip", data={"pattern": "@dup.com"}, headers=HX)
+    r = client.post("/config/vip", data={"pattern": "@dup.com"}, headers=HX)
+    assert r.status_code == 200  # htmx ignores non-2xx bodies
+    assert "form-error" in r.text and "already exists" in r.text
+    assert len(client.get("/config/vip").json()) == 1
+
+
+def test_settings_form_rejects_out_of_range_weight(client):
+    r = client.post("/config/keywords", data={"keyword": "x", "weight": "11"}, headers=HX)
+    assert "form-error" in r.text
+    assert client.get("/config/keywords").json() == []
+
+
+def test_json_out_of_range_weight_is_422(client):
+    r = client.post("/config/keywords", json={"keyword": "x", "weight": 0})
+    assert r.status_code == 422
+
+
+def test_plain_form_post_redirects_back(client):
+    r = client.post("/config/vip", data={"pattern": "@plain.com"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/config"
+    assert client.get("/config/vip").json()[0]["pattern"] == "@plain.com"
+
+
+def test_htmx_delete_returns_empty_fragment(client):
+    vip_id = client.post("/config/vip", json={"pattern": "@gone.com"}).json()["id"]
+    r = client.delete(f"/config/vip/{vip_id}", headers=HX)
+    assert r.status_code == 200 and r.text == ""
+    assert client.get("/config/vip").json() == []
+
+
+def test_pages_have_no_dead_delete_links(client):
+    client.post("/config/vip", json={"pattern": "@x.com"})
+    for page in ("/", "/config"):
+        assert "/delete" not in client.get(page).text

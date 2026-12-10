@@ -9,11 +9,13 @@ x-common: &common
 
 services:
   llm-proxy:
-    image: ghcr.io/berriai/litellm:main-latest
-    <<: *common
+    # Pinned by digest: a moving tag pulls unreviewed code on every rebuild
+    image: ghcr.io/berriai/litellm@sha256:7c311546c25e7bb6e8cafede9fcd3d0d622ac636b5c9418befaa32e85dfb0186
+    # Deliberately not *common: the proxy needs neither the mail DB nor the
+    # Gmail credentials in .env, only the two variables below
+    restart: unless-stopped
     volumes:
-      - db_data:/data
-      - ./litellm/config.yaml:/app/config.yaml
+      - ./litellm/config.yaml:/app/config.yaml:ro
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     ports:
       - "127.0.0.1:14000:4000"
@@ -57,7 +59,9 @@ services:
       dockerfile: services/api/Dockerfile
     <<: *common
     ports:
-      - "18001:8080"
+      # Localhost only by default. To reach it from other machines set
+      # API_BIND=0.0.0.0 in .env, and set DASHBOARD_PASSWORD first.
+      - "${API_BIND:-127.0.0.1}:18001:8080"
     depends_on:
       - fetcher
       - scorer

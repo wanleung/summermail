@@ -5,6 +5,7 @@ from datetime import date
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
+from typing import Optional
 
 from shared.config import settings
 
@@ -42,12 +43,13 @@ def _markdown_to_html(text: str) -> str:
     return "\n".join(html_lines)
 
 
-def send_summary_email(summary_text: str, to_addr: str) -> None:
+def send_summary_email(summary_text: str, to_addr: str, digest_date: Optional[date] = None) -> None:
     """Send the email digest via SMTP.
 
     Args:
         summary_text: Markdown-formatted summary text
         to_addr: Recipient email address
+        digest_date: Date the digest is for; defaults to today in SCHEDULE_TIMEZONE
 
     Raises:
         ValueError: If summary_text is empty or to_addr is invalid
@@ -57,7 +59,10 @@ def send_summary_email(summary_text: str, to_addr: str) -> None:
     if not to_addr or "@" not in to_addr:
         raise ValueError(f"Invalid recipient email: {to_addr}")
 
-    today = date.today().strftime("%A %d %B %Y")
+    if digest_date is None:
+        from shared.config import local_today
+        digest_date = local_today()
+    today = digest_date.strftime("%A %d %B %Y")
     subject = f"☀️ Daily Email Summary — {today}"
 
     body_html = _markdown_to_html(summary_text)
@@ -87,7 +92,7 @@ def send_summary_email(summary_text: str, to_addr: str) -> None:
     msg.attach(MIMEText(summary_text, "plain"))
     msg.attach(MIMEText(html, "html"))
 
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout) as server:
         server.ehlo()
         server.starttls()
         server.login(settings.gmail_user, settings.gmail_app_password.get_secret_value())

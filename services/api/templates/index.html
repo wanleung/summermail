@@ -39,6 +39,17 @@
   </div>
 
   <div>
+    {% if pipeline and pipeline.status != 'idle' %}
+    <div class="card" style="margin-bottom:1rem">
+      <div style="color:#94a3b8;font-size:.7rem;font-weight:700;text-transform:uppercase;margin-bottom:.4rem">Pipeline</div>
+      <div style="font-size:.8rem">
+        {% if pipeline.status == 'running' %}⏳ Running{% if pipeline.step %} — {{ pipeline.step }}{% endif %}
+        <span style="color:#64748b">(refresh to update)</span>
+        {% elif pipeline.status == 'success' %}✅ Finished {{ (pipeline.finished_at or '')[:16] }}
+        {% else %}❌ {{ pipeline.error }}{% endif %}
+      </div>
+    </div>
+    {% endif %}
     {% if last_run %}
     <div class="card" style="margin-bottom:1rem">
       <div style="color:#94a3b8;font-size:.7rem;font-weight:700;text-transform:uppercase;margin-bottom:.4rem">Last Run</div>
@@ -55,7 +66,8 @@
       {% for v in vip_senders %}
       <div style="font-size:.78rem;margin-bottom:.25rem;display:flex;justify-content:space-between">
         <span>{{ v.label or v.pattern }}</span>
-        <a href="/config/vip/{{ v.id }}/delete" style="color:#ef4444;font-size:.7rem">✕</a>
+        <a href="#" style="color:#ef4444;font-size:.7rem"
+           hx-delete="/config/vip/{{ v.id }}" hx-target="closest div" hx-swap="outerHTML">✕</a>
       </div>
       {% endfor %}
       <a href="/config" class="btn" style="margin-top:.5rem;display:inline-block;font-size:.7rem">+ Manage</a>

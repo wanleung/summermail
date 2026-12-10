@@ -8,7 +8,9 @@ def get_db(db_path: str = None) -> sqlite3.Connection:
     if db_path is None:
         from shared.config import settings  # deferred: only needed when db_path not supplied
         db_path = settings.db_path
-    conn = sqlite3.connect(db_path)
+    # Four services write this file; wait for a competing writer instead of
+    # failing with "database is locked" after the 5s default
+    conn = sqlite3.connect(db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
