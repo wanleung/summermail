@@ -268,6 +268,8 @@ All configuration is via `.env`. Copy `.env.example` as a starting point.
 | `SMTP_HOST` | `smtp.gmail.com` | SMTP server |
 | `SMTP_PORT` | `587` | SMTP port |
 | `IMAP_TIMEOUT` / `SMTP_TIMEOUT` | `60` | Seconds before a stalled mail-server connection is abandoned |
+| `ALERTS_ENABLED` | `true` | Email an alert when any email fails scoring or a pipeline step fails |
+| `ALERT_SEND_TO` | `SUMMARY_SEND_TO` | Where alerts go |
 | `API_BIND` | `127.0.0.1` | Host interface the dashboard port is published on |
 | `DASHBOARD_USER` | `admin` | Basic-auth user name |
 | `DASHBOARD_PASSWORD` | — | Basic-auth password; auth is off while unset |

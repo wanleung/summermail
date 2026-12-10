@@ -78,6 +78,7 @@ def run():
 
         scored = 0
         failed = 0
+        first_error = None
         for row in unscored:
             email_id = row["id"]
             subject = row["subject"] or ""
@@ -98,6 +99,8 @@ def run():
             except Exception as e:
                 print(f"LLM scoring failed for {email_id}, will retry next run: {e}")
                 failed += 1
+                if first_error is None:
+                    first_error = f"{type(e).__name__}: {e}"[:500]
                 continue
 
             # Combine layers using formula
@@ -114,7 +117,12 @@ def run():
             conn.commit()
             scored += 1
 
-        return {"status": "success", "emails_scored": scored, "emails_failed": failed}
+        return {
+            "status": "success",
+            "emails_scored": scored,
+            "emails_failed": failed,
+            "first_error": first_error,
+        }
 
     except Exception as exc:
         conn.rollback()

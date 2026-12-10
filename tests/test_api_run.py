@@ -84,3 +84,47 @@ def test_scheduled_run_skips_while_manual_run_holds_lock(run_app):
         pipeline.assert_not_called()
     finally:
         run_app._lock.release()
+
+
+def _finished_run(run_app, results=None, exc=None):
+    with patch.object(run_app, "run_pipeline") as pipeline, \
+         patch.object(run_app.alerts, "send_alert") as send:
+        if exc:
+            pipeline.side_effect = exc
+        else:
+            def fill(scope):
+                run_app._state["results"].update(results or {})
+            pipeline.side_effect = fill
+        assert run_app.try_begin("24h")
+        run_app.execute("24h")
+    return send
+
+
+def test_alert_when_scoring_fails(run_app):
+    send = _finished_run(run_app, {"scorer": {
+        "emails_scored": 3, "emails_failed": 567,
+        "first_error": "NotFoundError: model 'ollama/qwen3.8' not found",
+    }})
+    send.assert_called_once()
+    subject, body = send.call_args.args
+    assert "567 of 570" in subject
+    assert "qwen3.8' not found" in body
+
+
+def test_alert_when_a_step_fails(run_app):
+    send = _finished_run(run_app, exc=RuntimeError("fetcher failed: login refused"))
+    send.assert_called_once()
+    assert "login refused" in send.call_args.args[1]
+
+
+def test_no_alert_on_clean_run(run_app):
+    send = _finished_run(run_app, {"scorer": {"emails_scored": 5, "emails_failed": 0}})
+    send.assert_not_called()
+
+
+def test_alert_failure_does_not_break_the_runner(run_app):
+    with patch.object(run_app, "run_pipeline", side_effect=RuntimeError("x")), \
+         patch.object(run_app.alerts, "send_alert", side_effect=OSError("smtp down")):
+        assert run_app.try_begin("24h")
+        run_app.execute("24h")
+    assert run_app.pipeline_state()["status"] == "error"

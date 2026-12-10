@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     dashboard_url: str = "http://localhost:18001"
     db_path: str = "/data/email_summariser.db"
     schedule_timezone: str = "UTC"
+    # Problem alerts (failed scoring, failed pipeline steps) go here;
+    # defaults to SUMMARY_SEND_TO. ALERTS_ENABLED=false turns them off.
+    alerts_enabled: bool = True
+    alert_send_to: Optional[str] = None
     # Dashboard basic auth; disabled while the password is unset
     dashboard_user: str = "admin"
     dashboard_password: Optional[SecretStr] = None

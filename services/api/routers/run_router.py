@@ -15,6 +15,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from shared import alerts
 from shared.config import settings
 
 router = APIRouter(tags=["run"])
@@ -73,6 +74,41 @@ def try_begin(scope: str) -> bool:
     return True
 
 
+def _alert_if_needed(state: dict) -> None:
+    """Email an alert when a step failed or any email could not be scored.
+
+    Scoring failures leave the run "successful" (the emails are retried next
+    time), which is exactly how a dead LLM went unnoticed for days: every
+    email failed, the digest step found nothing scored and quietly sent
+    nothing. So these are reported even when the pipeline as a whole succeeds.
+    """
+    scorer = state["results"].get("scorer") or {}
+    failed = scorer.get("emails_failed") or 0
+    lines = [f"Run started {state['started_at']} (scope {state['scope']}).", ""]
+
+    if state["status"] == "error":
+        subject = "pipeline run failed"
+        lines.append(f"Error: {state['error']}")
+        if failed:
+            lines.append(f"Scoring also failed for {failed} emails: {scorer.get('first_error')}")
+    elif failed:
+        scored = scorer.get("emails_scored") or 0
+        subject = f"scoring failed for {failed} of {failed + scored} emails"
+        lines += [
+            f"Scored: {scored}   Failed: {failed}",
+            f"First error: {scorer.get('first_error') or 'unknown'}",
+            "",
+            "Failed emails stay unscored and are retried on the next run.",
+            "If every email failed, no digest is sent until the LLM is reachable.",
+            f"LLM endpoint: {settings.llm_base_url}  model: {settings.scorer_llm_model}",
+        ]
+    else:
+        return
+
+    lines += ["", f"Run status: {settings.dashboard_url}/run/status"]
+    alerts.send_alert(subject, "\n".join(lines))
+
+
 def execute(scope: str) -> None:
     """Run a claimed pipeline to completion, record the outcome, release the claim."""
     try:
@@ -85,7 +121,12 @@ def execute(scope: str) -> None:
     finally:
         _state["step"] = None
         _state["finished_at"] = _now()
+        outcome = pipeline_state()  # snapshot before a new run can reset it
         _lock.release()
+    try:
+        _alert_if_needed(outcome)
+    except Exception as e:  # alerting must never take the scheduler down
+        print(f"Alert check failed: {e}")
 
 
 def pipeline_state() -> dict:

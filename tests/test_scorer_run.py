@@ -74,3 +74,16 @@ def test_run_persists_successes_alongside_failures(db_path):
     assert "bad" not in scores
     assert result["emails_scored"] == 1
     assert result["emails_failed"] == 1
+
+
+def test_run_reports_first_llm_error(db_path):
+    """The run result carries the cause, so an alert can say why scoring failed."""
+    from scorer.main import run
+
+    _add_email(db_path, "e1", "A")
+    _add_email(db_path, "e2", "B")
+    with patch("scorer.main.score_llm", side_effect=Exception("model not found")):
+        result = run()
+
+    assert result["emails_failed"] == 2
+    assert "model not found" in result["first_error"]
