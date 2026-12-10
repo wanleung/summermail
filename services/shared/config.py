@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
@@ -22,12 +24,35 @@ class Settings(BaseSettings):
     # Ceiling for the whole scoring pass, which is one LLM call per new email
     scorer_run_timeout: int = 3600
     fetcher_run_timeout: int = 300
+    # Network ceilings for mail servers, so a stalled connection cannot hang a run
+    imap_timeout: int = 60
+    smtp_timeout: int = 60
     summary_top_n: int = 20
     dashboard_url: str = "http://localhost:18001"
     db_path: str = "/data/email_summariser.db"
     schedule_timezone: str = "UTC"
+    # Dashboard basic auth; disabled while the password is unset
+    dashboard_user: str = "admin"
+    dashboard_password: Optional[SecretStr] = None
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
 
 settings = Settings()
+
+
+def schedule_tz():
+    """The configured SCHEDULE_TIMEZONE, or UTC if it is not a valid IANA name."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        return ZoneInfo(settings.schedule_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def local_today():
+    """Today's date where the user lives (SCHEDULE_TIMEZONE), not the container's UTC."""
+    from datetime import datetime
+
+    return datetime.now(schedule_tz()).date()

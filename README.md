@@ -214,16 +214,23 @@ docker compose up -d
 ### 3. Open the dashboard
 
 ```
-http://localhost:8080
+http://localhost:18001
 ```
+
+The dashboard shows your mail, so it listens on localhost only. To open it from
+other machines, set `DASHBOARD_PASSWORD` (enables HTTP basic auth) and then
+`API_BIND=0.0.0.0` in `.env`.
 
 ### 4. Trigger a manual run
 
 ```bash
-curl -X POST http://localhost:8080/run
+curl -X POST http://localhost:18001/run        # 202: started in the background
+curl http://localhost:18001/run/status         # running / success / error, current step
 ```
 
-Or click **▶ Run Now** in the dashboard.
+Or click **▶ Run Now** in the dashboard. A run can take a long time (one LLM call
+per new email), so it runs in the background; a second run while one is in
+progress is refused with `409`, and a scheduled run that finds one going is skipped.
 
 The scheduler runs automatically at **6 AM daily** by default (configurable via `SCHEDULE_CRON`).
 
@@ -238,7 +245,7 @@ All configuration is via `.env`. Copy `.env.example` as a starting point.
 | `SUMMARY_SEND_TO` | — | Address to receive daily digest |
 | `FETCH_SCOPE` | `24h` | `24h`, `unread`, or `since_last_run` |
 | `SCHEDULE_CRON` | `0 6 * * *` | Cron expression for daily run |
-| `SCHEDULE_TIMEZONE` | `UTC` | IANA timezone for cron (e.g. `Asia/Hong_Kong`) |
+| `SCHEDULE_TIMEZONE` | `UTC` | IANA timezone for cron and for the digest's date (e.g. `Asia/Hong_Kong`) |
 | `SUMMARY_TOP_N` | `20` | Max emails included in digest |
 | `SCORER_LLM_MODEL` | `ollama/qwen3.8` | LLM model for scoring |
 | `SUMMARISER_LLM_MODEL` | `ollama/qwen3.8` | LLM model for digest |
@@ -249,6 +256,10 @@ All configuration is via `.env`. Copy `.env.example` as a starting point.
 | `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama base URL |
 | `SMTP_HOST` | `smtp.gmail.com` | SMTP server |
 | `SMTP_PORT` | `587` | SMTP port |
+| `IMAP_TIMEOUT` / `SMTP_TIMEOUT` | `60` | Seconds before a stalled mail-server connection is abandoned |
+| `API_BIND` | `127.0.0.1` | Host interface the dashboard port is published on |
+| `DASHBOARD_USER` | `admin` | Basic-auth user name |
+| `DASHBOARD_PASSWORD` | — | Basic-auth password; auth is off while unset |
 
 ## Swapping LLM Providers
 
@@ -269,7 +280,7 @@ Supported providers: Ollama, OpenAI, Anthropic, Groq, and [anything LiteLLM supp
 
 ## Dashboard
 
-The web dashboard at `http://localhost:8080` lets you:
+The web dashboard at `http://localhost:18001` lets you:
 
 - **Today** — Browse scored emails with urgency badges (🔴 ≥70, 🟠 ≥40, ⚫ <40)
 - **Filter** — Show only urgent (≥70) or VIP emails
@@ -283,14 +294,15 @@ The web dashboard at `http://localhost:8080` lets you:
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/health` | Health check |
-| `POST` | `/run` | Trigger full pipeline |
+| `POST` | `/run` | Start the full pipeline in the background (`202`, or `409` if running) |
+| `GET` | `/run/status` | State of the current or last run |
 | `GET` | `/emails` | List emails (with filters) |
 | `GET` | `/emails/{id}` | Email detail (JSON) |
 | `GET` | `/search?q=...` | Full-text search |
 | `GET` | `/summaries` | Summary history |
-| `GET/POST` | `/config/vip` | List / add VIP senders |
+| `GET/POST` | `/config/vip` | List / add VIP senders (JSON or form body) |
 | `DELETE` | `/config/vip/{id}` | Remove VIP sender |
-| `GET/POST` | `/config/keywords` | List / add keywords |
+| `GET/POST` | `/config/keywords` | List / add keywords (JSON or form body; weight 1–10) |
 | `DELETE` | `/config/keywords/{id}` | Remove keyword |
 
 ## Project Structure

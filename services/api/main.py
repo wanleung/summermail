@@ -1,26 +1,30 @@
 """Main FastAPI application."""
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
+from api.security import guard
 from shared.database import get_db, init_db
 from api.routers.dashboard import router as dashboard_router
 from api.routers.emails import router as emails_router
 from api.routers.summaries_router import router as summaries_router
 from api.routers.config_router import router as config_router
-from api.routers.run_router import router as run_router, trigger_run
+from api.routers.run_router import router as run_router, execute, try_begin
 
 
 def scheduled_run():
-    """Run the pipeline on schedule."""
+    """Run the pipeline on schedule, unless a manual run is already going."""
     from shared.config import settings
 
-    try:
-        trigger_run(scope=settings.fetch_scope)
-    except Exception as e:
-        print(f"Scheduled run failed: {e}")
+    scope = settings.fetch_scope
+    if not try_begin(scope):
+        print("Scheduled run skipped: a run is already in progress")
+        return
+    execute(scope)
 
 
 @asynccontextmanager
@@ -39,13 +43,11 @@ async def lifespan(app: FastAPI):
             f"Invalid schedule_cron '{settings.schedule_cron}': expected 5 parts, got {len(cron_parts)}"
         )
 
-    try:
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo(settings.schedule_timezone)
-    except Exception as e:
-        print(f"Invalid SCHEDULE_TIMEZONE '{settings.schedule_timezone}', falling back to UTC: {e}")
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo("UTC")
+    from shared.config import schedule_tz
+
+    tz = schedule_tz()
+    if str(tz) != settings.schedule_timezone:
+        print(f"Invalid SCHEDULE_TIMEZONE '{settings.schedule_timezone}', falling back to UTC")
 
     scheduler.add_job(
         scheduled_run,
@@ -65,6 +67,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Email Summariser", lifespan=lifespan)
+app.middleware("http")(guard)
+app.mount(
+    "/static",
+    StaticFiles(directory=str(Path(__file__).parent / "static")),
+    name="static",
+)
 
 app.include_router(dashboard_router)
 app.include_router(emails_router)

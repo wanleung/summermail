@@ -1,7 +1,7 @@
 """FastAPI server for email digest summarization."""
 import json
+import threading
 from contextlib import asynccontextmanager
-from datetime import date
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
@@ -47,6 +47,9 @@ class _ClientProxy:
 # Expose module-level 'client' for test patching
 client = _ClientProxy()
 
+# Two overlapping runs would both see "not sent yet" and both send the digest
+_run_lock = threading.Lock()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -69,14 +72,24 @@ def health():
 @app.post("/run")
 def run():
     """Generate and send daily email digest.
-    
+
     Returns:
         JSON response with status and details
     """
-    from shared.config import settings
+    if not _run_lock.acquire(blocking=False):
+        return {"status": "skipped", "reason": "digest already in progress"}
+    try:
+        return _run()
+    finally:
+        _run_lock.release()
+
+
+def _run():
+    from shared.config import local_today, settings
     conn = get_db()
     try:
-        today = date.today().isoformat()
+        digest_date = local_today()
+        today = digest_date.isoformat()
 
         # Skip only if today's digest was actually delivered. A row with a NULL
         # sent_at means a previous attempt failed to send, and must be retryable.
@@ -86,19 +99,20 @@ def run():
         if existing:
             return {"status": "skipped", "reason": "already summarised today"}
 
-        # Fetch top emails by score from last 24 hours
+        # Top emails by score from the last 24 hours. datetime() normalises the
+        # stored ISO timestamps (with offset) to UTC, matching 'now'.
         rows = conn.execute(
             "SELECT e.id, e.subject, e.sender_email, e.sender_name, "
             "e.received_at, e.body_text, s.total_score "
             "FROM emails e JOIN email_scores s ON e.id=s.email_id "
-            "WHERE date(e.received_at) >= date('now','-1 day') "
+            "WHERE datetime(e.received_at) >= datetime('now','-1 day') "
             "ORDER BY s.total_score DESC LIMIT ?",
             (settings.summary_top_n,),
         ).fetchall()
 
         # Count total emails from last 24 hours
         email_count = conn.execute(
-            "SELECT COUNT(*) FROM emails WHERE date(received_at) >= date('now','-1 day')"
+            "SELECT COUNT(*) FROM emails WHERE datetime(received_at) >= datetime('now','-1 day')"
         ).fetchone()[0]
 
         if not rows:
@@ -126,18 +140,19 @@ def run():
         if not summary_text:
             raise ValueError("LLM returned empty summary content")
 
-        # Store summary in database (no commit yet)
+        # Store the summary before sending. Committing now releases the SQLite
+        # write lock for the SMTP round-trip; if the send fails the row keeps
+        # sent_at NULL, which the check above treats as retryable.
         top_ids = [r["id"] for r in rows[:10]]
         conn.execute(
             "INSERT OR REPLACE INTO summaries (date, summary_text, email_count, top_email_ids) "
             "VALUES (?,?,?,?)",
             (today, summary_text, email_count, json.dumps(top_ids)),
         )
+        conn.commit()
 
-        # Send email — if this raises, rollback will undo the INSERT
-        send_summary_email(summary_text, settings.summary_send_to)
+        send_summary_email(summary_text, settings.summary_send_to, digest_date)
 
-        # Mark as sent and commit everything atomically
         conn.execute(
             "UPDATE summaries SET sent_at=datetime('now'), sent_to=? WHERE date=?",
             (settings.summary_send_to, today),

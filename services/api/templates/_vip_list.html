@@ -1,0 +1,10 @@
+{% if error %}<p class="form-error" style="color:#ef4444;font-size:.75rem;margin-bottom:.4rem">{{ error }}</p>{% endif %}
+{% for v in vip_senders %}
+<div style="display:flex;justify-content:space-between;align-items:center;font-size:.8rem;padding:.3rem 0;border-bottom:1px solid #1e293b">
+  <span>{{ v.label or "" }} <span style="color:#64748b">{{ v.pattern }}</span></span>
+  <a href="#" style="color:#ef4444;font-size:.75rem"
+     hx-delete="/config/vip/{{ v.id }}" hx-target="closest div" hx-swap="outerHTML">✕ Remove</a>
+</div>
+{% else %}
+<p style="color:#64748b;font-size:.8rem">No VIP senders yet.</p>
+{% endfor %}

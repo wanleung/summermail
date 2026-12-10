@@ -5,6 +5,7 @@ from fastapi.templating import Jinja2Templates
 from pathlib import Path
 
 from shared.database import get_db_ctx
+from api.routers.run_router import pipeline_state
 
 router = APIRouter(tags=["dashboard"])
 templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
@@ -42,6 +43,7 @@ def index(request: Request):
             "last_run": dict(last_run) if last_run else None,
             "vip_senders": [dict(v) for v in vip_senders],
             "keywords": [dict(k) for k in keywords],
+            "pipeline": pipeline_state(),
         },
     )
 
