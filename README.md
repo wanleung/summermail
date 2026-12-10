@@ -38,7 +38,7 @@ Gmail IMAP
 | `scorer` | 8002 | VIP + keyword + LLM scoring |
 | `summariser` | 8003 | LLM digest generation + SMTP delivery |
 | `api` | 8080 | Web dashboard, REST API, cron scheduler |
-| `llm-proxy` | 4000 | LiteLLM proxy (Ollama / OpenAI / Anthropic) |
+| `llm-proxy` | 4000 | Optional bundled LiteLLM proxy (`--profile local-llm`) |
 
 ## Scoring System
 
@@ -163,7 +163,18 @@ OLLAMA_HOST=0.0.0.0 ollama serve
 
 ### Point SummerMail at your Ollama host
 
-In your `.env`, set `OLLAMA_BASE_URL` to your Ollama machine's IP:
+The services talk to any OpenAI-compatible LiteLLM endpoint set in `LLM_BASE_URL`.
+If you already run LiteLLM elsewhere, point at it and use its model names:
+
+```env
+LLM_BASE_URL=http://<litellm-host>:4000
+SCORER_LLM_MODEL=fast
+SUMMARISER_LLM_MODEL=thinker
+```
+
+Otherwise use the bundled proxy: set `LLM_BASE_URL=http://llm-proxy:4000`, start
+with `docker compose --profile local-llm up -d`, and set `OLLAMA_BASE_URL` to your
+Ollama machine's IP:
 
 ```env
 # Ollama on a separate host (e.g. 10.100.1.30)
@@ -274,7 +285,7 @@ OPENAI_API_KEY=sk-...
 docker compose restart scorer summariser
 ```
 
-Any model you name here must also be registered in `litellm/config.yaml`, then `docker compose restart llm-proxy`.
+With an external LiteLLM (`LLM_BASE_URL`), use the model names it lists at `/v1/models`. With the bundled proxy, any model you name must also be registered in `litellm/config.yaml`, then `docker compose restart llm-proxy`.
 
 Supported providers: Ollama, OpenAI, Anthropic, Groq, and [anything LiteLLM supports](https://docs.litellm.ai/docs/providers).
 

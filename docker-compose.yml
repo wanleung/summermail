@@ -11,6 +11,11 @@ services:
   llm-proxy:
     # Pinned by digest: a moving tag pulls unreviewed code on every rebuild
     image: ghcr.io/berriai/litellm@sha256:7c311546c25e7bb6e8cafede9fcd3d0d622ac636b5c9418befaa32e85dfb0186
+    # Optional bundled proxy, for running against your own Ollama. Off by
+    # default: point LLM_BASE_URL at an existing LiteLLM instead, or start
+    # this one with `docker compose --profile local-llm up -d` and set
+    # LLM_BASE_URL=http://llm-proxy:4000.
+    profiles: ["local-llm"]
     # Deliberately not *common: the proxy needs neither the mail DB nor the
     # Gmail credentials in .env, only the two variables below
     restart: unless-stopped
@@ -30,8 +35,6 @@ services:
     <<: *common
     ports:
       - "127.0.0.1:18011:8001"
-    depends_on:
-      - llm-proxy
 
   scorer:
     build:
@@ -40,8 +43,6 @@ services:
     <<: *common
     ports:
       - "127.0.0.1:18012:8002"
-    depends_on:
-      - llm-proxy
 
   summariser:
     build:
@@ -50,8 +51,6 @@ services:
     <<: *common
     ports:
       - "127.0.0.1:18013:8003"
-    depends_on:
-      - llm-proxy
 
   api:
     build:
@@ -66,4 +65,3 @@ services:
       - fetcher
       - scorer
       - summariser
-      - llm-proxy
